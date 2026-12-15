@@ -1,64 +1,151 @@
-// Parses what the scanner returns.
-// - Plain EAN-8/EAN-13/UPC-A barcodes: just digits.
-// - DataMatrix with GS1 data (e.g. Chestny ZNAK marking): element strings such as
-//     01 + GTIN (14 digits), 21 + serial (variable length, ends at GS or end of string)
-// GS (ASCII 29) may or may not survive the decoder, so both forms are handled.
+// Product code parser for EAN/UPC and GS1 DataMatrix.
+//
+// GS1 DataMatrix starts with FNC1. ZXing-C++ exposes the following payload
+// with FNC1 separators represented as ASCII GS (0x1D):
+//   01 + GTIN-14 + 21 + serial + GS + 91 + key id + GS + 92 + crypto value
+//
+// The scanner only needs AI 01 (GTIN) and AI 21 (serial) for product lookup.
+// AI 91/92 are security data and are intentionally not treated as part of GTIN.
 
 const GS = '\u001d';
 
-export function parseCode(raw) {
-  const text = String(raw || '').trim();
-  if (!text) return { gtin: null, serial: null, valid: false, raw: text };
-
-  // Plain barcode
-  if (/^\d{8}$|^\d{12,14}$/.test(text)) {
-    const gtin = normalizeGtin(text);
-    return { gtin, serial: null, valid: isValidGtin(gtin), raw: text };
+export function parseCode(raw, format = '') {
+  const original = String(raw ?? '').trim();
+  if (!original) {
+    return { gtin: null, serial: null, valid: false, raw: original };
   }
 
-  // GS1 element string. Drop a symbology prefix such as "]d2" if the decoder left one in.
-  const s = text.replace(/^\][A-Za-z]\d/, '').replace(/\]d2|\]Q3/g, '');
-  let gtin = null;
-  let serial = null;
-  let i = 0;
+  const normalizedFormat = String(format).toUpperCase().replace(/[-_\s]/g, '');
 
-  while (i < s.length) {
-    if (s[i] === GS) { i++; continue; }
-    const ai = s.substr(i, 2);
-    if (ai === '01') {
-      gtin = s.substr(i + 2, 14);
-      i += 16;
-    } else if (ai === '21') {
-      const end = s.indexOf(GS, i + 2);
-      const stop = end === -1 ? s.length : end;
-      serial = s.slice(i + 2, stop);
-      i = stop;
-    } else {
-      break; // other AIs (91, 92, ...) are not needed for product lookup
+  // UPC-E is a compressed 8-digit representation of UPC-A, not EAN-8.
+  if (normalizedFormat === 'UPCE') {
+    const expanded = expandUpcE(original);
+    if (!expanded) {
+      return { gtin: null, serial: null, valid: false, raw: original };
     }
+    const gtin = normalizeGtin(expanded);
+    return {
+      gtin,
+      serial: null,
+      valid: isValidGtin(gtin),
+      raw: original,
+      format: 'UPCE',
+    };
   }
 
-  if (!gtin) return { gtin: null, serial, valid: false, raw: text };
-  const normalized = normalizeGtin(gtin);
-  return { gtin: normalized, serial, valid: isValidGtin(normalized), raw: text };
+  // Plain EAN-8, EAN-13, UPC-A or GTIN-14.
+  if (/^\d{8}$/.test(original) || /^\d{12,14}$/.test(original)) {
+    const gtin = normalizeGtin(original);
+    return {
+      gtin,
+      serial: null,
+      valid: isValidGtin(gtin),
+      raw: original,
+      format: normalizedFormat || null,
+    };
+  }
+
+  // Normalize GS1 DataMatrix FNC1 / group-separator representations.
+  let text = original
+    .replace(/^\](?:d2|Q3)/i, '')
+    .replace(/^\u00e8+/, '')
+    .replace(/\u00e8/g, GS)
+    .replace(/<GS>/gi, GS)
+    .replace(/^\u001d+/, '');
+
+  // Some decoders can return HRI notation: (01)GTIN(21)serial.
+  const hriGtin = text.match(/\(01\)(\d{14})/);
+  const machineGtin = text.match(/(?:^|\u001d)01(\d{14})/);
+  const gtinValue = machineGtin?.[1] || hriGtin?.[1] || null;
+
+  if (!gtinValue) {
+    return {
+      gtin: null,
+      serial: null,
+      valid: false,
+      raw: original,
+      format: normalizedFormat || null,
+    };
+  }
+
+  const hriSerial = text.match(/\(21\)(.*?)(?=\(\d{2,4}\)|$)/);
+  const machineSerial = text.match(/(?:^|\u001d)21([^\u001d]*)/);
+  const serial = (machineSerial?.[1] || hriSerial?.[1] || '').trim() || null;
+
+  const gtin = normalizeGtin(gtinValue);
+  return {
+    gtin,
+    serial,
+    valid: isValidGtin(gtin),
+    raw: original,
+    format: normalizedFormat || 'DATAMATRIX',
+  };
 }
 
-// Pad to 13 digits so EAN-13 / UPC-A / GTIN-14 all look the same to the database.
 export function normalizeGtin(code) {
-  let d = String(code).replace(/\D/g, '');
-  if (d.length === 14 && d[0] === '0') d = d.slice(1);
-  if (d.length === 12) d = '0' + d;
-  if (d.length === 8) return d;
-  return d;
+  let digits = String(code).replace(/\D/g, '');
+  if (digits.length === 14 && digits[0] === '0') {
+    digits = digits.slice(1);
+  }
+  if (digits.length === 12) {
+    digits = '0' + digits;
+  }
+  return digits;
 }
 
 export function isValidGtin(digits) {
   if (!/^\d{8}$|^\d{13}$|^\d{14}$/.test(digits)) return false;
+
   const body = digits.slice(0, -1);
   let sum = 0;
   for (let i = 0; i < body.length; i++) {
-    const n = Number(body[body.length - 1 - i]);
-    sum += i % 2 === 0 ? n * 3 : n;
+    const digit = Number(body[body.length - 1 - i]);
+    sum += i % 2 === 0 ? digit * 3 : digit;
   }
+
   return (10 - (sum % 10)) % 10 === Number(digits.slice(-1));
+}
+
+function expandUpcE(code) {
+  const value = String(code).replace(/\D/g, '');
+  if (!/^\d{8}$/.test(value) || !/^[01]/.test(value)) return null;
+
+  const numberSystem = value[0];
+  const compressed = value.slice(1, 7);
+  const checkDigit = value[7];
+  const last = compressed[5];
+  let upca;
+
+  if (last === '0' || last === '1' || last === '2') {
+    upca =
+      numberSystem +
+      compressed.slice(0, 2) +
+      last +
+      '0000' +
+      compressed.slice(2, 5) +
+      checkDigit;
+  } else if (last === '3') {
+    upca =
+      numberSystem +
+      compressed.slice(0, 3) +
+      '00000' +
+      compressed.slice(3, 5) +
+      checkDigit;
+  } else if (last === '4') {
+    upca =
+      numberSystem +
+      compressed.slice(0, 4) +
+      '00000' +
+      compressed[4] +
+      checkDigit;
+  } else {
+    upca =
+      numberSystem +
+      compressed.slice(0, 5) +
+      '0000' +
+      last +
+      checkDigit;
+  }
+
+  return upca;
 }
