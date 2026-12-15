@@ -105,6 +105,10 @@ main {
   display: flex;
 }
 
+.camera-stage.is-active .scan-caption {
+  display: block;
+}
+
 .camera-stage.is-active .camera-empty {
   display: none;
 }
@@ -178,6 +182,7 @@ main {
 }
 
 .scan-caption {
+  display: none;
   position: absolute;
   z-index: 3;
   right: 12px;
