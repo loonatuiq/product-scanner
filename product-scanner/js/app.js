@@ -33,7 +33,9 @@ startButton.addEventListener('click', async () => {
     await scanner.start();
     cameraStage.classList.add('is-active');
     startButton.textContent = 'Выключить камеру';
-    setStatus('Камера работает. Наведи её на штрихкод или DataMatrix.');
+    setStatus(scanner.mode === 'ZXing'
+      ? 'Сканирование активно (ZXing). Наведи камеру на штрихкод или DataMatrix.'
+      : 'Сканирование активно (BarcodeDetector). Наведи камеру на поддерживаемый код.');
   } catch (err) {
     cameraStage.classList.remove('is-active');
     startButton.textContent = 'Включить камеру';
