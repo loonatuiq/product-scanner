@@ -14,7 +14,7 @@ let lastRaw = null;
 let lastAt = 0;
 let lookupInProgress = false;
 
-const scanner = new Scanner($('preview'), handleRaw);
+const scanner = new Scanner($('preview'), handleRaw, setStatus);
 
 startButton.addEventListener('click', async () => {
   if (scanner.isRunning) {
@@ -27,15 +27,16 @@ startButton.addEventListener('click', async () => {
 
   startButton.disabled = true;
   startButton.textContent = 'Запуск камеры…';
-  setStatus('Запрашиваю доступ к камере…');
+  setStatus('Запрашиваю доступ к камере и загружаю декодер…');
 
   try {
     await scanner.start();
     cameraStage.classList.add('is-active');
     startButton.textContent = 'Выключить камеру';
-    setStatus(scanner.mode === 'ZXing'
-      ? 'Сканирование активно (ZXing). Наведи камеру на штрихкод или DataMatrix.'
-      : 'Сканирование активно (BarcodeDetector). Наведи камеру на поддерживаемый код.');
+    setStatus(
+      'Камера работает. Декодер: ' + scanner.mode +
+      '. Держи код в фокусе внутри рамки.'
+    );
   } catch (err) {
     cameraStage.classList.remove('is-active');
     startButton.textContent = 'Включить камеру';
@@ -47,55 +48,69 @@ startButton.addEventListener('click', async () => {
 
 window.addEventListener('pagehide', () => scanner.stop());
 
-$('manual-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  handleRaw($('manual-input').value);
+$('manual-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  handleRaw($('manual-input').value, { format: '' });
 });
 
-async function handleRaw(raw) {
+async function handleRaw(raw, decoded = {}) {
   const now = Date.now();
-  if (raw === lastRaw && now - lastAt < 3000) return;
   if (lookupInProgress) return;
+  if (raw === lastRaw && now - lastAt < 3000) return;
 
   lastRaw = raw;
   lastAt = now;
 
-  const parsed = parseCode(raw);
-  if (!parsed.gtin) return setStatus('Код не распознан как штрихкод продукта: ' + raw);
-  if (!parsed.valid) return setStatus('Неверная контрольная сумма: ' + parsed.gtin);
+  const format = decoded.format || '';
+  const parsed = parseCode(raw, format);
+
+  if (!parsed.gtin) {
+    const label = format ? ' (' + format + ')' : '';
+    return setStatus(
+      'Код распознан' + label +
+      ', но в нём не найден GTIN. Проверь формат маркировки.'
+    );
+  }
+
+  if (!parsed.valid) {
+    return setStatus('Код распознан, но контрольная сумма GTIN неверна: ' + parsed.gtin);
+  }
 
   lookupInProgress = true;
-  setStatus('Ищу продукт ' + parsed.gtin + '…');
+  setStatus('Код считан. Ищу продукт ' + parsed.gtin + '…');
 
   try {
     const product = await fetchProduct(parsed.gtin);
     if (!product) {
-      showNotFound(parsed);
+      showNotFound(parsed, decoded);
       return;
     }
-    showProduct(product, parsed);
+
+    showProduct(product, parsed, decoded);
     addToHistory(product);
     renderHistory();
-    setStatus('Продукт найден.');
-  } catch (err) {
-    setStatus('Ошибка поиска: ' + err.message);
+    setStatus('Продукт найден. Формат кода: ' + (format || 'ручной ввод') + '.');
+  } catch (error) {
+    setStatus('Ошибка поиска: ' + error.message);
   } finally {
     lookupInProgress = false;
   }
 }
 
-function showProduct(p, parsed) {
-  const n = p.nutrition;
-  const row = (label, v, unit) =>
-    v == null ? '' : `<tr><td>${label}</td><td>${round(v)} ${unit}</td></tr>`;
-  const missingNutrition = Object.values(n).every((v) => v == null);
+function showProduct(product, parsed, decoded) {
+  const n = product.nutrition;
+  const row = (label, value, unit) =>
+    value == null ? '' : `<tr><td>${label}</td><td>${round(value)} ${unit}</td></tr>`;
+  const missingNutrition = Object.values(n).every((value) => value == null);
+  const format = decoded.format || parsed.format || 'Ручной ввод';
+  const gs1Type = decoded.contentType === 'GS1' ? ' · GS1' : '';
 
   resultEl.hidden = false;
   resultEl.innerHTML = `
-    ${p.image ? `<img src="${esc(p.image)}" alt="">` : ''}
-    <h2>${esc(p.name)}</h2>
-    <p class="muted">${esc(p.brands)} ${esc(p.quantity)}</p>
-    <p>Nutri-Score: <b>${esc((p.nutriscore || 'n/a').toUpperCase())}</b> · NOVA: <b>${p.nova ?? 'n/a'}</b></p>
+    ${product.image ? `<img src="${esc(product.image)}" alt="">` : ''}
+    <h2>${esc(product.name)}</h2>
+    <p class="muted">${esc(product.brands)} ${esc(product.quantity)}</p>
+    <p>Nutri-Score: <b>${esc((product.nutriscore || 'n/a').toUpperCase())}</b> · NOVA: <b>${product.nova ?? 'n/a'}</b></p>
 
     <h3>На 100 г</h3>
     ${missingNutrition ? '<p class="muted">В базе нет данных о пищевой ценности.</p>' : `
@@ -109,50 +124,52 @@ function showProduct(p, parsed) {
     </table>`}
 
     <h3>Состав</h3>
-    <p>${p.ingredients ? esc(p.ingredients) : '<span class="muted">В базе нет списка ингредиентов.</span>'}</p>
+    <p>${product.ingredients ? esc(product.ingredients) : '<span class="muted">В базе нет списка ингредиентов.</span>'}</p>
 
-    ${p.additives.length ? `<h3>Добавки</h3><p>${p.additives.map(tagLabel).map(esc).join(', ')}</p>` : ''}
-    ${p.allergens.length ? `<h3>Аллергены</h3><p>${p.allergens.map(tagLabel).map(esc).join(', ')}</p>` : ''}
-    ${parsed.serial ? `<p class="muted">Серийный номер: ${esc(parsed.serial)}</p>` : ''}
-    <p class="muted">GTIN ${esc(p.gtin)} · Источник данных: Open Food Facts (ODbL)</p>
+    ${product.additives.length ? `<h3>Добавки</h3><p>${product.additives.map(tagLabel).map(esc).join(', ')}</p>` : ''}
+    ${product.allergens.length ? `<h3>Аллергены</h3><p>${product.allergens.map(tagLabel).map(esc).join(', ')}</p>` : ''}
+    ${parsed.serial ? `<p class="muted">Серийный номер маркировки: ${esc(parsed.serial)}</p>` : ''}
+    <p class="muted">GTIN ${esc(product.gtin)} · Код: ${esc(format + gs1Type)} · Open Food Facts (ODbL)</p>
   `;
 }
 
-function showNotFound(parsed) {
+function showNotFound(parsed, decoded) {
+  const format = decoded.format || parsed.format || 'код';
   resultEl.hidden = false;
   resultEl.innerHTML = `
     <h2>Продукт не найден</h2>
-    <p>GTIN <b>${esc(parsed.gtin)}</b> отсутствует в базе.</p>
+    <p>GTIN <b>${esc(parsed.gtin)}</b> отсутствует в Open Food Facts.</p>
+    <p>Код распознан успешно (${esc(format)}). Это отдельная проблема базы данных, а не камеры.</p>
     <p><a href="https://world.openfoodfacts.org/product/${esc(parsed.gtin)}" target="_blank" rel="noopener">Добавить продукт в Open Food Facts</a></p>
   `;
-  setStatus('');
+  setStatus('Штрихкод считан, но продукт не найден в базе.');
 }
 
 function renderHistory() {
   historyEl.innerHTML = '';
-  for (const h of getHistory()) {
+  for (const item of getHistory()) {
     const li = document.createElement('li');
-    li.innerHTML = `<span>${esc(h.name)}</span><span class="muted">${h.gtin}</span>`;
-    li.addEventListener('click', () => handleRaw(h.gtin));
+    li.innerHTML = `<span>${esc(item.name)}</span><span class="muted">${item.gtin}</span>`;
+    li.addEventListener('click', () => handleRaw(item.gtin));
     historyEl.appendChild(li);
   }
 }
 
-function setStatus(msg) {
-  statusEl.textContent = msg;
+function setStatus(message) {
+  statusEl.textContent = message;
 }
 
 function tagLabel(tag) {
   return tag.replace(/^[a-z]{2}:/, '').toUpperCase();
 }
 
-function round(v) {
-  return Math.round(Number(v) * 10) / 10;
+function round(value) {
+  return Math.round(Number(value) * 10) / 10;
 }
 
-function esc(s) {
-  return String(s ?? '').replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 }
 
 renderHistory();
