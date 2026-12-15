@@ -14,7 +14,7 @@
 
   <main>
     <section id="scan">
-      <video id="preview" playsinline muted></video>
+      <video id="preview" autoplay playsinline muted></video>
       <button id="start-btn" type="button">Start camera</button>
 
       <form id="manual-form">
@@ -33,11 +33,18 @@
     </section>
   </main>
 
-  <!-- Fallback decoder for browsers without BarcodeDetector (e.g. iOS Safari). Pin version. -->
-  <script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+  <!-- Try jsDelivr first, then unpkg if the first CDN is unavailable. -->
+  <script
+    src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"
+    onerror="this.onerror=null;this.src='https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js'">
+  </script>
   <script type="module" src="js/app.js"></script>
   <script>
-    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('sw.js').catch((error) => {
+        console.warn('Service worker registration failed:', error);
+      });
+    }
   </script>
 </body>
 </html>
