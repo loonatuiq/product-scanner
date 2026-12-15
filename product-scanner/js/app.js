@@ -13,6 +13,7 @@ const cameraStage = $('camera-stage');
 let lastRaw = null;
 let lastAt = 0;
 let lookupInProgress = false;
+let noReadTimer = null;
 
 const scanner = new Scanner($('preview'), handleRaw, setStatus);
 
@@ -20,6 +21,7 @@ startButton.addEventListener('click', async () => {
   if (scanner.isRunning) {
     scanner.stop();
     cameraStage.classList.remove('is-active');
+    window.clearTimeout(noReadTimer);
     startButton.textContent = 'Включить камеру';
     setStatus('Сканирование остановлено.');
     return;
@@ -37,8 +39,15 @@ startButton.addEventListener('click', async () => {
       'Камера работает. Декодер: ' + scanner.mode +
       '. Держи код в фокусе внутри рамки.'
     );
+    window.clearTimeout(noReadTimer);
+    noReadTimer = window.setTimeout(() => {
+      if (scanner.isRunning && !lastRaw) {
+        setStatus('Код пока не считан. Протри объектив, держи упаковку примерно в 20–30 см от камеры и дождись фокусировки. Проверь, чтобы код целиком помещался в рамку.');
+      }
+    }, 15000);
   } catch (err) {
     cameraStage.classList.remove('is-active');
+    window.clearTimeout(noReadTimer);
     startButton.textContent = 'Включить камеру';
     setStatus('Не удалось запустить сканирование: ' + err.message);
   } finally {
@@ -60,20 +69,25 @@ async function handleRaw(raw, decoded = {}) {
 
   lastRaw = raw;
   lastAt = now;
+  window.clearTimeout(noReadTimer);
 
   const format = decoded.format || '';
   const parsed = parseCode(raw, format);
 
   if (!parsed.gtin) {
     const label = format ? ' (' + format + ')' : '';
+    const preview = String(raw ?? '')
+      .replace(/\u001d/g, '<GS>')
+      .replace(/\u00e8/g, '<FNC1>')
+      .slice(0, 120);
     return setStatus(
       'Код распознан' + label +
-      ', но в нём не найден GTIN. Проверь формат маркировки.'
+      ', но в нём не найден GTIN. Данные: ' + preview
     );
   }
 
   if (!parsed.valid) {
-    return setStatus('Код распознан, но контрольная сумма GTIN неверна: ' + parsed.gtin);
+    return setStatus('Код распознан, но контрольная сумма GTIN неверна: ' + parsed.gtin + '. Данные: ' + String(raw).slice(0, 120));
   }
 
   lookupInProgress = true;
