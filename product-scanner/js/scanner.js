@@ -8,7 +8,7 @@ const READER_OPTIONS = {
   tryInvert: true,
   tryDownscale: true,
   maxNumberOfSymbols: 1,
-  textMode: 'Plain',
+  textMode: 'HRI',
   returnErrors: false,
 };
 
@@ -50,7 +50,22 @@ export class Scanner {
     }
 
     if (!window.ZXingWASM?.readBarcodes) {
-      throw new Error('Не загрузился декодер ZXing-C++ WebAssembly. Проверь подключение к CDN и обнови страницу.');
+      throw new Error('Не загрузился JavaScript декодера ZXing-C++. Проверь доступ к jsDelivr и unpkg.');
+    }
+
+    // Force the lazy WebAssembly module to load before requesting camera access.
+    // This prevents a live camera preview from appearing while the decoder is still unavailable.
+    try {
+      await window.ZXingWASM.readBarcodes(
+        this.context.createImageData(2, 2),
+        READER_OPTIONS
+      );
+    } catch (error) {
+      throw new Error(
+        'Не удалось загрузить WebAssembly-модуль распознавания. ' +
+        'Проверь доступ к CDN. Подробности: ' +
+        (error?.message || String(error))
+      );
     }
 
     try {
