@@ -1,5 +1,5 @@
 // Cache the app shell and product lookups.
-const CACHE = 'scanner-v3';
+const CACHE = 'scanner-v4';
 const SHELL = [
   './',
   'index.html',
