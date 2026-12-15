@@ -26,7 +26,7 @@ A small PWA for scanning product EAN/UPC barcodes and GS1 DataMatrix markings.
 
 ## Barcode engine
 
-The browser loads the pinned `zxing-wasm` reader build from jsDelivr. It uses ZXing-C++ compiled to WebAssembly and supports DataMatrix (including GS1), EAN and UPC formats.
+The browser loads the pinned `zxing-wasm` reader build from jsDelivr, with an unpkg fallback for the JavaScript loader and WASM binary. The app preloads the WebAssembly module before opening the camera. It uses ZXing-C++ compiled to WebAssembly and supports DataMatrix (including GS1), EAN and UPC formats.
 
 The camera feed is captured into a canvas. Each frame is passed to the WASM decoder. The complete frame is decoded; the visual viewfinder is only a positioning guide.
 
