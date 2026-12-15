@@ -59,6 +59,22 @@
     src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.9/dist/iife/reader/index.js"
     onerror="this.onerror=null;this.src='https://unpkg.com/zxing-wasm@3.1.9/dist/iife/reader/index.js'">
   </script>
+  <script>
+    // The JS reader can load from jsDelivr while the matching WASM binary
+    // is fetched from unpkg. Both files are pinned to the same package version.
+    if (window.ZXingWASM?.prepareZXingModule) {
+      window.ZXingWASM.prepareZXingModule({
+        overrides: {
+          locateFile(path, prefix) {
+            if (path.endsWith('.wasm')) {
+              return 'https://unpkg.com/zxing-wasm@3.1.9/dist/reader/' + path;
+            }
+            return prefix + path;
+          }
+        }
+      });
+    }
+  </script>
   <script type="module" src="js/app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
