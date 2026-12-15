@@ -1,9 +1,11 @@
-
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "product-scanner",
+  "main": "worker.js",
   "compatibility_date": "2026-12-15",
   "assets": {
-    "directory": "./"
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
   }
 }

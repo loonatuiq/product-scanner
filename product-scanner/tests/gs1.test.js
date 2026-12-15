@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCode, isValidGtin, normalizeGtin } from '../js/gs1.js';
+import { parseCode, isValidGtin, normalizeGtin } from '../public/js/gs1.js';
 
 test('plain EAN-13 barcode', () => {
   const result = parseCode('4600080431112', 'EAN13');

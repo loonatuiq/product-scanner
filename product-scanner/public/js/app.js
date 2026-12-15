@@ -143,7 +143,8 @@ function showProduct(product, parsed, decoded) {
     ${product.additives.length ? `<h3>Добавки</h3><p>${product.additives.map(tagLabel).map(esc).join(', ')}</p>` : ''}
     ${product.allergens.length ? `<h3>Аллергены</h3><p>${product.allergens.map(tagLabel).map(esc).join(', ')}</p>` : ''}
     ${parsed.serial ? `<p class="muted">Серийный номер маркировки: ${esc(parsed.serial)}</p>` : ''}
-    <p class="muted">GTIN ${esc(product.gtin)} · Код: ${esc(format + gs1Type)} · Open Food Facts (ODbL)</p>
+    <p class="muted">GTIN ${esc(product.gtin)} · Код: ${esc(format + gs1Type)}</p>
+    <p class="muted">${esc(sourcesLine(product))}</p>
   `;
 }
 
@@ -152,7 +153,7 @@ function showNotFound(parsed, decoded) {
   resultEl.hidden = false;
   resultEl.innerHTML = `
     <h2>Продукт не найден</h2>
-    <p>GTIN <b>${esc(parsed.gtin)}</b> отсутствует в Open Food Facts.</p>
+    <p>GTIN <b>${esc(parsed.gtin)}</b> отсутствует в базах Open Food Facts, Open Beauty Facts и Open Products Facts.</p>
     <p>Код распознан успешно (${esc(format)}). Это отдельная проблема базы данных, а не камеры.</p>
     <p><a href="https://world.openfoodfacts.org/product/${esc(parsed.gtin)}" target="_blank" rel="noopener">Добавить продукт в Open Food Facts</a></p>
   `;
@@ -167,6 +168,15 @@ function renderHistory() {
     li.addEventListener('click', () => handleRaw(item.gtin));
     historyEl.appendChild(li);
   }
+}
+
+function sourcesLine(product) {
+  const providers = product.providers || [];
+  const used = providers.filter((p) => p.status === 'found').map((p) => p.name);
+  const failed = providers.filter((p) => p.status === 'error').map((p) => p.name);
+  let line = 'Источники: ' + (used.join(', ') || '—');
+  if (failed.length) line += '. Недоступны: ' + failed.join(', ');
+  return line + ' (ODbL)';
 }
 
 function setStatus(message) {

@@ -1,57 +1,74 @@
 # Product Scanner
 
-A small PWA for scanning product EAN/UPC barcodes and GS1 DataMatrix markings.
+Scan an EAN/UPC barcode or a GS1 DataMatrix code with the phone camera. The app shows the product name, brand, ingredients, nutrition per 100 g, additives and allergens, merged from three public databases.
 
-## Features
+## Layout
 
-- EAN-8, EAN-13, UPC-A and UPC-E barcode reading.
-- GS1 DataMatrix reading, including GTIN (AI 01), serial number (AI 21), and FNC1/group separators.
-- ZXing-C++ WebAssembly decoding in the browser.
-- Continuous camera autofocus where the device supports it.
-- Product lookup through Open Food Facts (no API key).
-- Product nutrition, ingredients, allergens and additives.
-- Local scan history.
-- Service-worker app shell and product-response cache.
-
-## Code layout
-
-- `index.html` — application shell and ZXing WASM loader.
-- `css/style.css` — responsive UI and scan viewfinder.
-- `js/scanner.js` — camera capture and ZXing-C++ frame decoding.
-- `js/gs1.js` — GTIN validation and GS1 DataMatrix parser.
-- `js/api.js` — Open Food Facts API.
-- `js/app.js` — application wiring and product rendering.
-- `js/storage.js` — local scan history.
-- `tests/gs1.test.js` — parser tests.
-
-## Barcode engine
-
-The browser loads the pinned `zxing-wasm` reader build from jsDelivr, with an unpkg fallback for the JavaScript loader and WASM binary. The app preloads the WebAssembly module before opening the camera. It uses ZXing-C++ compiled to WebAssembly and supports DataMatrix (including GS1), EAN and UPC formats.
-
-The camera feed is captured into a canvas. Each frame is passed to the WASM decoder. The complete frame is decoded; the visual viewfinder is only a positioning guide.
-
-## GS1 DataMatrix
-
-The parser uses AI 01 to extract the 14-digit GTIN and AI 21 to extract the variable-length serial number. ASCII GS (0x1D) separates variable-length GS1 fields. Security data such as AI 91 and AI 92 is preserved in the raw decoded string but is not included in the product GTIN.
-
-The application does not validate the authenticity of the marking or its cryptographic security fields. It only reads the symbol and uses its GTIN for product lookup.
-
-## Run locally
-
-Camera access requires HTTPS or localhost.
-
-```bash
-python3 -m http.server 8000
+```
+worker.js              Worker entry point
+src/router.js          /api/* routing; everything else goes to static assets
+src/lookup.js          queries all sources in parallel, then merges
+src/sources.js         source list, per-source fetch, timeout, cache, normalisation
+src/merge.js           merge rules and per-field source tracking
+src/gtin.js            GTIN normalisation helpers
+public/                static site served by Cloudflare (index.html, js/, css/, sw.js, icons/)
+tests/                 node:test suites
+wrangler.jsonc         Worker config: main = worker.js, static assets from public/
 ```
 
-Open `http://localhost:8000`. The app uses external jsDelivr delivery for the WASM reader and WASM binary.
+## API
 
-Run parser tests:
+- `GET /api/product/<barcode>`: merged product. `200` when any source has it, `404` when none do, `502` when every source failed, `400` for an invalid barcode.
+- `GET /api/health`: status and source ids.
+
+A `200` response includes `sources` (which database supplied each field, such as `sources.name = "off"` or `sources["nutrition.kcal"] = "opf"`) and `providers` (status of each database: `found`, `not_found`, `error`, `cached`).
+
+## Sources
+
+| id  | Database            | Notes                                  |
+|-----|---------------------|----------------------------------------|
+| off | Open Food Facts     | Primary source, food                   |
+| obf | Open Beauty Facts   | Cosmetics and personal care            |
+| opf | Open Products Facts | Other goods; endpoint not yet verified |
+
+All three are public and keyless. GS1 RUS and Chestny ZNAK are not connected: their data requires membership or participation.
+
+## Merge rules
+
+1. Text fields: the highest-priority source with a value wins. Lower-priority sources fill only empty fields.
+2. Lists (additives, allergens): union of all sources.
+3. Nutrition: per key, the source with the most nutrition values is preferred, so one missing value does not hide a complete block.
+
+## Caching and errors
+
+- Each source's answer is cached in Cloudflare's cache: found for 1 day, not found for 1 hour. Errors and timeouts are never cached.
+- Each source has an 6-second timeout. A failing source is reported in `providers` and does not stop the others.
+
+## Configuration
+
+- `CONTACT` (optional, can be a Secret): sent in the User-Agent, as Open Food Facts asks. Set it in the Cloudflare dashboard under the Worker's Settings → Variables and Secrets.
+
+## Deploy (Cloudflare Workers Builds)
+
+The application lives in `product-scanner/`. Set the project's root directory to `product-scanner`. Every push to `main` deploys.
+
+Local development:
+
+```bash
+npm install
+npx wrangler dev --local
+```
+
+## Tests
 
 ```bash
 npm test
 ```
 
-## Deploy
+Covers the barcode parser, client API, per-source fetching and caching, merge rules, parallel lookup and routing (43 tests).
 
-The app is deployed as Cloudflare Worker static assets from this directory. No build step or API key is required.
+## Known limits
+
+- The camera and ZXing decoder have not been tested on a phone from this repository yet.
+- Open Products Facts endpoint: verify `https://world.openproductsfacts.org/api/v2/product/<code>.json` before relying on it.
+- ZXing loads from jsDelivr; the decoder does not work offline.
