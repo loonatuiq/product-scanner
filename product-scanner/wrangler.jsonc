@@ -1,0 +1,9 @@
+
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "product-scanner",
+  "compatibility_date": "2026-12-15",
+  "assets": {
+    "directory": "./"
+  }
+}
