@@ -69,7 +69,17 @@ export function parseCode(raw, format = '') {
   }
 
   const hriSerial = text.match(/\(21\)(.*?)(?=\(\d{2,4}\)|$)/);
-  const machineSerial = text.match(/(?:^|\u001d)21([^\u001d]*)/);
+
+  // AI 01 has a fixed 14-digit value, so AI 21 may follow immediately
+  // without a group separator. Variable-length AI 21 ends at ASCII GS.
+  let machineSerial = null;
+  if (machineGtin) {
+    const afterGtin = text.slice(machineGtin.index + machineGtin[0].length);
+    machineSerial = afterGtin.match(/^\u001d?21([^\u001d]*)/);
+  } else {
+    machineSerial = text.match(/(?:^|\u001d)21([^\u001d]*)/);
+  }
+
   const serial = (machineSerial?.[1] || hriSerial?.[1] || '').trim() || null;
 
   const gtin = normalizeGtin(gtinValue);
