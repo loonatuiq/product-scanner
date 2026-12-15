@@ -7,21 +7,37 @@ const $ = (id) => document.getElementById(id);
 const statusEl = $('status');
 const resultEl = $('result');
 const historyEl = $('history');
+const startButton = $('start-btn');
 
 let lastRaw = null;
 let lastAt = 0;
 
 const scanner = new Scanner($('preview'), handleRaw);
 
-$('start-btn').addEventListener('click', async () => {
+startButton.addEventListener('click', async () => {
+  if (scanner.isRunning) {
+    scanner.stop();
+    startButton.textContent = 'Start camera';
+    setStatus('Camera stopped.');
+    return;
+  }
+
+  startButton.disabled = true;
+  startButton.textContent = 'Starting camera…';
+
   try {
     await scanner.start();
-    $('start-btn').hidden = true;
-    setStatus('Point the camera at a barcode or DataMatrix code.');
+    startButton.textContent = 'Stop camera';
+    setStatus('Camera is active. Point it at a barcode or DataMatrix code.');
   } catch (err) {
+    startButton.textContent = 'Start camera';
     setStatus('Camera unavailable: ' + err.message);
+  } finally {
+    startButton.disabled = false;
   }
 });
+
+window.addEventListener('pagehide', () => scanner.stop());
 
 $('manual-form').addEventListener('submit', (e) => {
   e.preventDefault();
