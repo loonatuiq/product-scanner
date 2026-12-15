@@ -1,26 +1,33 @@
-// Camera access and barcode decoding.
-// ZXing is preferred because it supports both 1D barcodes and GS1 DataMatrix.
+// Live camera scanner powered by ZXing-C++ WebAssembly (zxing-wasm).
+// It decodes EAN/UPC and GS1 DataMatrix from full-resolution camera frames.
 
-const ZXING_FORMATS = [
-  'EAN_13',
-  'EAN_8',
-  'UPC_A',
-  'UPC_E',
-  'DATA_MATRIX',
-];
+const READER_OPTIONS = {
+  formats: ['EAN13', 'EAN8', 'UPCA', 'UPCE', 'DataMatrix'],
+  tryHarder: true,
+  tryRotate: true,
+  tryInvert: true,
+  tryDownscale: true,
+  maxNumberOfSymbols: 1,
+  textMode: 'Plain',
+  returnErrors: false,
+};
 
-const NATIVE_FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'data_matrix'];
+const MAX_FRAME_SIZE = 1920;
+const FRAME_INTERVAL_MS = 180;
 
 export class Scanner {
-  constructor(videoEl, onCode) {
+  constructor(videoEl, onCode, onStatus = () => {}) {
     this.video = videoEl;
     this.onCode = onCode;
+    this.onStatus = onStatus;
     this.stream = null;
     this.scanTimer = null;
-    this.reader = null;
     this.scanActive = false;
+    this.busy = false;
     this.mode = null;
-    this.lastDecoderWarning = '';
+    this.canvas = document.createElement('canvas');
+    this.context = this.canvas.getContext('2d', { willReadFrequently: true });
+    this.lastDecoderError = '';
   }
 
   get isRunning() {
@@ -35,7 +42,15 @@ export class Scanner {
     }
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error('Браузер не предоставляет доступ к камере. Проверь HTTPS и настройки разрешений сайта.');
+      throw new Error('Браузер не предоставляет доступ к камере. Проверь HTTPS и разрешения сайта.');
+    }
+
+    if (!this.context) {
+      throw new Error('Браузер не смог создать область обработки изображения.');
+    }
+
+    if (!window.ZXingWASM?.readBarcodes) {
+      throw new Error('Не загрузился декодер ZXing-C++ WebAssembly. Проверь подключение к CDN и обнови страницу.');
     }
 
     try {
@@ -50,28 +65,16 @@ export class Scanner {
 
       await this.waitForVideo();
       await this.video.play();
+      await this.enableContinuousFocus();
     } catch (error) {
       this.stop();
       throw new Error(this.cameraErrorMessage(error));
     }
 
-    // Prefer ZXing: it can decode EAN/UPC and GS1 DataMatrix on both desktop
-    // and Android browsers. Native BarcodeDetector is the fallback.
-    if (window.ZXing?.BrowserMultiFormatReader) {
-      try {
-        this.startZxing();
-        return;
-      } catch (error) {
-        console.warn('ZXing could not start:', error);
-      }
-    }
-
-    try {
-      await this.startNative();
-    } catch (error) {
-      this.stop();
-      throw new Error(error.message || 'Не удалось запустить распознавание штрихкодов.');
-    }
+    this.scanActive = true;
+    this.mode = 'ZXing-C++ WebAssembly';
+    this.lastDecoderError = '';
+    this.scanFrame();
   }
 
   async openCamera() {
@@ -81,6 +84,7 @@ export class Scanner {
           facingMode: { ideal: 'environment' },
           width: { ideal: 1920 },
           height: { ideal: 1080 },
+          frameRate: { ideal: 30, max: 30 },
         },
         audio: false,
       });
@@ -126,100 +130,74 @@ export class Scanner {
     });
   }
 
-  startZxing() {
-    const Z = window.ZXing;
-    const formats = ZXING_FORMATS
-      .map((name) => Z.BarcodeFormat[name])
-      .filter(Boolean);
+  async enableContinuousFocus() {
+    const track = this.stream?.getVideoTracks?.()[0];
+    if (!track?.getCapabilities || !track.applyConstraints) return;
 
-    if (!formats.length) {
-      throw new Error('В загруженной версии ZXing нет нужных форматов.');
+    try {
+      const capabilities = track.getCapabilities();
+      if (capabilities.focusMode?.includes('continuous')) {
+        await track.applyConstraints({
+          advanced: [{ focusMode: 'continuous' }],
+        });
+      }
+    } catch {
+      // Continuous autofocus is optional and not supported by every camera.
     }
-
-    const hints = new Map([
-      [Z.DecodeHintType.POSSIBLE_FORMATS, formats],
-      [Z.DecodeHintType.TRY_HARDER, true],
-    ]);
-
-    // Use the reader's single-frame decode method in our own retry loop.
-    // ZXing's built-in continuous loop stops retrying after unexpected errors.
-    this.reader = new Z.BrowserMultiFormatReader(hints, 180);
-    this.scanActive = true;
-    this.mode = 'ZXing';
-
-    const scanFrame = () => {
-      if (!this.scanActive || !this.reader) return;
-
-      if (this.video.readyState >= 2 && this.video.videoWidth > 0) {
-        try {
-          const result = this.reader.decode(this.video);
-          if (result) this.onCode(result.getText());
-          this.lastDecoderWarning = '';
-        } catch (error) {
-          const name = error?.name || 'UnknownError';
-          const expected = [
-            'NotFoundException',
-            'ChecksumException',
-            'FormatException',
-          ];
-
-          // Not finding a code in a frame is normal. Continue scanning.
-          // Unexpected errors are logged once per error type, not every frame.
-          if (!expected.includes(name) && this.lastDecoderWarning !== name) {
-            this.lastDecoderWarning = name;
-            console.warn('Barcode decode frame failed:', error);
-          }
-        }
-      }
-
-      if (this.scanActive) {
-        this.scanTimer = window.setTimeout(scanFrame, 180);
-      }
-    };
-
-    scanFrame();
   }
 
-  async startNative() {
-    const Detector = window.BarcodeDetector;
-    if (!Detector) {
-      throw new Error('Декодер ZXing не загрузился, а BarcodeDetector не поддерживается.');
-    }
+  async scanFrame() {
+    if (!this.scanActive || this.busy) return;
+    this.busy = true;
 
-    let formats;
-    if (typeof Detector.getSupportedFormats === 'function') {
-      const supported = await Detector.getSupportedFormats();
-      formats = NATIVE_FORMATS.filter((format) => supported.includes(format));
-      if (!formats.length) {
-        throw new Error('Браузер не поддерживает распознавание нужных форматов.');
+    try {
+      if (this.video.readyState >= 2 && this.video.videoWidth > 0) {
+        const sourceWidth = this.video.videoWidth;
+        const sourceHeight = this.video.videoHeight;
+        const scale = Math.min(1, MAX_FRAME_SIZE / Math.max(sourceWidth, sourceHeight));
+        const width = Math.max(1, Math.round(sourceWidth * scale));
+        const height = Math.max(1, Math.round(sourceHeight * scale));
+
+        if (this.canvas.width !== width || this.canvas.height !== height) {
+          this.canvas.width = width;
+          this.canvas.height = height;
+        }
+
+        // Decode the complete frame, not only the decorative viewfinder.
+        // This leaves enough room for both long EAN/UPC bars and square DataMatrix.
+        this.context.drawImage(this.video, 0, 0, width, height);
+        const imageData = this.context.getImageData(0, 0, width, height);
+
+        const results = await window.ZXingWASM.readBarcodes(
+          imageData,
+          READER_OPTIONS
+        );
+
+        const found = results.find((result) =>
+          result && result.isValid && result.text
+        );
+
+        if (found) {
+          this.lastDecoderError = '';
+          this.onCode(found.text, found);
+        }
+      }
+    } catch (error) {
+      const message = error?.message || String(error);
+      if (message !== this.lastDecoderError) {
+        this.lastDecoderError = message;
+        console.error('ZXing-C++ frame decode failed:', error);
+        this.onStatus('Ошибка распознавания кадра: ' + message);
+      }
+    } finally {
+      this.busy = false;
+      if (this.scanActive) {
+        this.scanTimer = window.setTimeout(
+          () => this.scanFrame(),
+          FRAME_INTERVAL_MS
+        );
       }
     }
-
-    const detector = formats ? new Detector({ formats }) : new Detector();
-
-    this.scanActive = true;
-    this.mode = 'BarcodeDetector';
-
-    const scanFrame = async () => {
-      if (!this.scanActive) return;
-
-      try {
-        if (this.video.readyState >= 2 && this.video.videoWidth > 0) {
-          const codes = await detector.detect(this.video);
-          if (codes.length) this.onCode(codes[0].rawValue);
-        }
-      } catch (error) {
-        if (error?.name !== 'InvalidStateError') {
-          console.warn('Barcode detection error:', error);
-        }
-      } finally {
-        if (this.scanActive) {
-          this.scanTimer = window.setTimeout(scanFrame, 220);
-        }
-      }
-    };
-
-    scanFrame();
   }
 
   cameraErrorMessage(error) {
@@ -251,20 +229,13 @@ export class Scanner {
       this.scanTimer = null;
     }
 
-    try {
-      this.reader?.reset();
-    } catch {
-      // Ignore decoder cleanup errors.
-    }
-
-    this.reader = null;
-    this.mode = null;
-    this.lastDecoderWarning = '';
-
     this.stream?.getTracks().forEach((track) => track.stop());
     this.stream = null;
 
     this.video.pause();
     this.video.srcObject = null;
+    this.busy = false;
+    this.mode = null;
+    this.lastDecoderError = '';
   }
 }
