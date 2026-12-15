@@ -10,25 +10,46 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header><h1>Product Scanner</h1></header>
+  <header><h1>Сканер продуктов</h1></header>
 
   <main>
     <section id="scan">
-      <video id="preview" autoplay playsinline muted></video>
-      <button id="start-btn" type="button">Start camera</button>
+      <div class="camera-stage" id="camera-stage">
+        <video id="preview" autoplay playsinline muted></video>
+
+        <div class="camera-empty" id="camera-empty">
+          <span class="camera-empty-icon" aria-hidden="true">▦</span>
+          <strong>Камера выключена</strong>
+          <span>Нажми «Включить камеру», чтобы начать сканирование</span>
+        </div>
+
+        <div class="scan-overlay" aria-hidden="true">
+          <div class="scan-frame">
+            <span class="scan-corner scan-corner--tl"></span>
+            <span class="scan-corner scan-corner--tr"></span>
+            <span class="scan-corner scan-corner--bl"></span>
+            <span class="scan-corner scan-corner--br"></span>
+            <span class="scan-beam"></span>
+          </div>
+        </div>
+
+        <p class="scan-caption">Помести штрихкод или DataMatrix внутрь рамки</p>
+      </div>
+
+      <button id="start-btn" type="button">Включить камеру</button>
 
       <form id="manual-form">
-        <input id="manual-input" inputmode="numeric" placeholder="Or type a barcode">
-        <button type="submit">Look up</button>
+        <input id="manual-input" inputmode="numeric" autocomplete="off" placeholder="Или введи штрихкод вручную">
+        <button type="submit">Найти</button>
       </form>
 
-      <p id="status" aria-live="polite"></p>
+      <p id="status" role="status" aria-live="polite"></p>
     </section>
 
     <section id="result" hidden></section>
 
     <section id="history-section">
-      <h2>History</h2>
+      <h2>История сканирований</h2>
       <ul id="history"></ul>
     </section>
   </main>
