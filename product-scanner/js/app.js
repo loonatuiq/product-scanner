@@ -29,15 +29,15 @@ startButton.addEventListener('click', async () => {
 
   startButton.disabled = true;
   startButton.textContent = 'Запуск камеры…';
-  setStatus('Запрашиваю доступ к камере и загружаю декодер…');
+  setStatus('Проверяю декодер и загружаю WebAssembly…');
 
   try {
     await scanner.start();
     cameraStage.classList.add('is-active');
     startButton.textContent = 'Выключить камеру';
     setStatus(
-      'Камера работает. Декодер: ' + scanner.mode +
-      '. Держи код в фокусе внутри рамки.'
+      'Камера и декодер готовы (' + scanner.mode +
+      '). Наведи резкость и помести код целиком в рамку.'
     );
     window.clearTimeout(noReadTimer);
     noReadTimer = window.setTimeout(() => {
