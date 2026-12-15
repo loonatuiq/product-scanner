@@ -1,5 +1,5 @@
-// Caches the app shell (cache-first) and product lookups (network-first, cache fallback).
-const CACHE = 'scanner-v1';
+// Caches the app shell (cache-first) and product lookups (network-first).
+const CACHE = 'scanner-v2';
 const SHELL = [
   './',
   'index.html',
@@ -33,8 +33,10 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(
       fetch(e.request)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(e.request, copy));
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then((c) => c.put(e.request, copy));
+          }
           return res;
         })
         .catch(() => caches.match(e.request))
