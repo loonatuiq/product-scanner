@@ -63,7 +63,7 @@ test('bad checksum is flagged', () => {
 
 test('normalizes GTIN-12 and GTIN-14 with a leading zero', () => {
   assert.equal(normalizeGtin('042100005264'), '0042100005264');
-  assert.equal(normalizeGtin('004600080431112'), '4600080431112');
+  assert.equal(normalizeGtin('04600080431112'), '4600080431112');
 });
 
 test('empty input', () => {
