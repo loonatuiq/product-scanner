@@ -1,11 +1,17 @@
 {
-  "name": "Product Scanner",
-  "short_name": "Scanner",
-  "start_url": ".",
+  "name": "Сканер продуктов",
+  "short_name": "Сканер",
+  "description": "Калорийность, БЖУ и состав продуктов по штрихкоду и маркировке",
+  "lang": "ru",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#121212",
-  "theme_color": "#121212",
+  "theme_color": "#6750a4",
+  "background_color": "#f3f5f4",
   "icons": [
-    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

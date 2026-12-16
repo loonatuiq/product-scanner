@@ -1,5 +1,5 @@
 // Service worker: caches the app shell only. API responses are cached by the Worker, not here.
-const CACHE = 'scanner-v9';
+const CACHE = 'scanner-v10';
 const SHELL = [
   './',
   'index.html',
@@ -12,6 +12,10 @@ const SHELL = [
   'js/storage.js',
   'manifest.webmanifest',
   'icons/icon.svg',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/icon-maskable-512.png',
+  'icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {
