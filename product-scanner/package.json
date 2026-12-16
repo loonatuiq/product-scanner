@@ -1,9 +1,0 @@
-{
-  "name": "product-scanner",
-  "version": "0.2.0",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "node --test tests/gs1.test.js tests/api.test.js tests/sources.test.js tests/merge.test.js tests/lookup.test.js tests/router.test.js"
-  }
-}
